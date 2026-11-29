@@ -10,6 +10,7 @@
       { value: 'animate-image', label: 'Video: animate an image', model: 'Ltx2_5_22B_Dist_INT8', prompt: true },
       { value: 'text-to-speech', label: 'Audio: text to speech', model: 'Kokoro', prompt: false },
       { value: 'transcribe', label: 'Audio/Video: transcribe (file or URL)', model: 'WhisperLargeV3Ct2', prompt: false },
+      { value: 'transcribe-sync', label: 'Audio: transcribe now (sync, up to 60 s)', model: 'FluidSpeechPro', prompt: false },
       { value: 'generate-music', label: 'Audio: generate music', model: 'AceStep_1_5_XL_Turbo_INT8', prompt: false },
       { value: 'embeddings', label: 'Text: create embeddings', model: 'Bge_M3_FP16', prompt: false },
     ];
@@ -122,7 +123,7 @@ The node submits a job, waits for it to finish and returns the result.
 
 ### Inputs
 
-: payload (string | Buffer) : The prompt or text for text operations. An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**.
+: payload (string | Buffer) : The prompt or text for text operations. An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**. An audio `Buffer` of up to 60 s (16 MiB) or a direct link to an audio file for **transcribe now (sync)**.
 : prompt (string) : Optional. Prompt for **edit image** and **animate image**. Overrides the node property.
 : model (string) : Optional. A deAPI model slug. Overrides the node property.
 : params (object) : Optional. Extra API fields, for example `{"width": 1024, "height": 768, "steps": 4}` or `{"voice": "bm_george", "lang": "en-gb"}`. Merged over the node's extra params.
@@ -134,7 +135,7 @@ The node submits a job, waits for it to finish and returns the result.
 
 : payload (Buffer | string | array) : The generated file as a `Buffer` (image, video, audio), the text (OCR, transcription) or the embedding vectors. With **Output: Result URL only** it is the result URL.
 : contentType (string) : MIME type of the downloaded file, for example `image/png` or `video/mp4`.
-: deapi (object) : `requestId`, `model`, `resultUrl` (valid for a few hours) and `price`. For transcription also `transcript`: the full result with `language` and, with `{"include_ts": true}` in params, `segments` with timestamps.
+: deapi (object) : `requestId`, `model`, `resultUrl` (valid for a few hours) and `price`. For transcription also `transcript`: the full result with `language` and, with `{"include_ts": true}` in params, `segments` with timestamps. The sync transcription also adds `duration` (seconds of audio) to `transcript`.
 
 ### Operations
 
@@ -149,10 +150,22 @@ The node submits a job, waits for it to finish and returns the result.
 | Video: animate an image | image + prompt | Ltx2_5_22B_Dist_INT8 |
 | Audio: text to speech | text | Kokoro |
 | Audio/Video: transcribe | file or URL | WhisperLargeV3Ct2 |
+| Audio: transcribe now (sync, up to 60 s) | audio file up to 60 s | FluidSpeechPro |
 | Audio: generate music | description | AceStep_1_5_XL_Turbo_INT8 |
 | Text: create embeddings | text | Bge_M3_FP16 |
 
 After you deploy the config node, the **Model** field suggests every model available for the selected operation.
+
+### Transcribe now (sync)
+
+For short clips such as voice notes or spoken commands: the transcript comes back in the same HTTP response (about 1.5 s for 10 s of audio), with no job and no polling.
+
+- Audio up to 60 s and 16 MiB: MP3, WAV, OGG, FLAC, AAC, M4A, WebM or MP4. Browser voice notes (WebM/MP4) work.
+- The language is detected and returned in `msg.deapi.transcript.language`.
+- Timestamps: `{"include_ts": true}` in params gives segments, `{"include_ts": true, "ts_level": "word"}` also gives words.
+- Longer audio fails with **audio longer than 60 s**: use **transcribe** instead.
+- Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`. The node then shows **sync transcription not available**: use **transcribe** instead.
+- **Output: Result URL only** does not apply, the node always returns the text.
 
 ### Details
 

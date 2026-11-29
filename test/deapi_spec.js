@@ -175,6 +175,233 @@ describe('deapi node (mocked API)', function () {
   });
 });
 
+describe('sync transcription (mocked API)', function () {
+  let realFetch;
+  let calls;
+
+  beforeEach(function (done) {
+    realFetch = globalThis.fetch;
+    calls = [];
+    helper.startServer(done);
+  });
+
+  afterEach(function (done) {
+    globalThis.fetch = realFetch;
+    helper.unload().then(() => helper.stopServer(done));
+  });
+
+  function mockFetch(responses) {
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), init });
+      const next = responses.shift();
+      if (!next) throw new Error('unexpected fetch ' + url);
+      return typeof next === 'function' ? next(url, init) : next;
+    };
+  }
+
+  function expectError(n1, check, done) {
+    const statuses = [];
+    n1.on('call:status', (call) => statuses.push(call.args[0]));
+    n1.on('call:error', function (call) {
+      try {
+        check(String(call.args[0]), statuses[statuses.length - 1]);
+        done();
+      } catch (err) {
+        done(err);
+      }
+    });
+  }
+
+  it('returns the transcript from a single request, without polling', function (done) {
+    mockFetch([
+      jsonResponse({ data: { request_id: 's1', transcription: ' Dzień dobry. To jest test. ', duration: 9.528, language: 'pl', price: 0.003812 } }),
+    ]);
+    helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function (msg) {
+        try {
+          assert.strictEqual(msg.payload, 'Dzień dobry. To jest test.');
+          assert.strictEqual(msg.deapi.requestId, 's1');
+          assert.strictEqual(msg.deapi.model, 'FluidSpeechPro');
+          assert.strictEqual(msg.deapi.price, 0.003812);
+          assert.strictEqual(msg.deapi.resultUrl, null);
+          assert.deepStrictEqual(msg.deapi.transcript, { text: 'Dzień dobry. To jest test.', language: 'pl', duration: 9.528 });
+          assert.strictEqual(calls.length, 1, 'no model catalog, no polling');
+          const call = calls[0];
+          assert.ok(call.url.endsWith('/audio/transcriptions/sync'));
+          assert.strictEqual(call.init.method, 'POST');
+          assert.strictEqual(call.init.headers.Accept, 'application/json');
+          assert.strictEqual(call.init.headers.Authorization, 'Bearer k');
+          const form = call.init.body;
+          assert.strictEqual(form.get('model'), 'FluidSpeechPro');
+          assert.strictEqual(form.get('include_ts'), '0');
+          assert.strictEqual(form.get('source_file').name, 'note.webm');
+          assert.strictEqual(form.get('source_url'), null);
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: Buffer.from('fake-audio'), filename: 'note.webm' });
+    });
+  });
+
+  it('passes timestamp options and returns the segments', function (done) {
+    const segments = [{ start: 0, end: 1.1, text: 'Dzień dobry.', words: [{ word: 'Dzień', start: 0, end: 0.46 }, { word: 'dobry.', start: 0.46, end: 1.1 }] }];
+    mockFetch([jsonResponse({ data: { request_id: 's2', transcription: 'Dzień dobry.', duration: 1.2, language: 'pl', price: 0.0005, ts_level: 'word', segments } })]);
+    helper.load([configNode, deapiNode], flow('transcribe-sync', { params: '{"include_ts": true}' }), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function (msg) {
+        try {
+          const form = calls[0].init.body;
+          assert.strictEqual(form.get('include_ts'), '1');
+          assert.strictEqual(form.get('ts_level'), 'word');
+          assert.strictEqual(msg.payload, 'Dzień dobry.');
+          assert.strictEqual(msg.deapi.transcript.ts_level, 'word');
+          assert.deepStrictEqual(msg.deapi.transcript.segments, segments);
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: Buffer.from('fake-audio'), params: { ts_level: 'word' } });
+    });
+  });
+
+  it('can be selected per message with msg.operation', function (done) {
+    mockFetch([jsonResponse({ data: { request_id: 's3', transcription: 'ok', duration: 1, language: 'en', price: 0.0004 } })]);
+    helper.load([configNode, deapiNode], flow('transcribe'), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function (msg) {
+        try {
+          assert.strictEqual(msg.payload, 'ok');
+          assert.strictEqual(msg.deapi.operation, 'transcribe-sync');
+          assert.ok(calls[0].url.endsWith('/audio/transcriptions/sync'));
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: Buffer.from('fake-audio'), operation: 'transcribe-sync' });
+    });
+  });
+
+  it('explains audio longer than 60 s', function (done) {
+    mockFetch([
+      jsonResponse({ message: 'The audio is 66.0 s long.', errors: { source_file: ['The audio is 66.0 s long; synchronous transcription takes up to 60 s. Use the asynchronous endpoint.'] } }, 422),
+    ]);
+    helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
+      const n1 = helper.getNode('n1');
+      expectError(n1, (message, status) => {
+        assert.match(message, /longer than 60 s/);
+        assert.match(message, /"transcribe" operation/);
+        assert.match(message, /66\.0 s long/);
+        assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'audio longer than 60 s' });
+      }, done);
+      n1.receive({ payload: Buffer.from('fake-audio') });
+    });
+  });
+
+  for (const [name, response] of [
+    ['a 404', () => new Response('', { status: 404 })],
+    ['a 422 on model', () => jsonResponse({ message: 'This model is not available on your plan.', errors: { model: ['This model is not available on your plan.'] } }, 422)],
+  ]) {
+    it(`explains that sync transcription is not available (${name})`, function (done) {
+      mockFetch([response()]);
+      helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
+        const n1 = helper.getNode('n1');
+        expectError(n1, (message, status) => {
+          assert.match(message, /not available for this account/);
+          assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'sync transcription not available' });
+        }, done);
+        n1.receive({ payload: Buffer.from('fake-audio') });
+      });
+    });
+  }
+
+  it('passes other validation errors through unchanged', function (done) {
+    mockFetch([jsonResponse({ message: 'Not enough balance.', errors: { balance: ['Not enough balance.'] } }, 422)]);
+    helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
+      const n1 = helper.getNode('n1');
+      expectError(n1, (message, status) => {
+        assert.match(message, /deAPI \/audio\/transcriptions\/sync failed with 422: Not enough balance/);
+        assert.doesNotMatch(message, /longer than|not available/);
+        assert.match(status.text, /^deAPI \/audio\/transcriptions\/sync failed/);
+      }, done);
+      n1.receive({ payload: Buffer.from('fake-audio') });
+    });
+  });
+
+  it('serves only sync models for transcribe-sync and hides them from transcribe', function (done) {
+    mockFetch([
+      jsonResponse({
+        data: [
+          { slug: 'WhisperLargeV3Ct2', inference_types: ['audio_file2text', 'video_file2text', 'audio2text'] },
+          { slug: 'FluidSpeechPro', inference_types: ['audio_sync2text'] },
+        ],
+      }),
+    ]);
+    helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
+      helper
+        .request()
+        .get('/deapi/models/c1?operation=transcribe-sync')
+        .expect(200)
+        .end(function (err, res) {
+          if (err) return done(err);
+          try {
+            assert.deepStrictEqual(res.body.map((m) => m.slug), ['FluidSpeechPro']);
+          } catch (e) {
+            return done(e);
+          }
+          helper
+            .request()
+            .get('/deapi/models/c1?operation=transcribe')
+            .expect(200)
+            .end(function (err2, res2) {
+              if (err2) return done(err2);
+              try {
+                assert.deepStrictEqual(res2.body.map((m) => m.slug), ['WhisperLargeV3Ct2']);
+                done();
+              } catch (e) {
+                done(e);
+              }
+            });
+        });
+    });
+  });
+});
+
+describe('sync transcription request builder', function () {
+  it('downloads a direct audio link and uploads it as source_file', async function () {
+    const urls = [];
+    const client = new DeapiClient({
+      apiKey: 'k',
+      fetchImpl: async (url) => {
+        urls.push(String(url));
+        return new Response(Buffer.from('OggS'), { headers: { 'Content-Type': 'audio/ogg' } });
+      },
+    });
+    const req = await buildRequest(client, 'transcribe-sync', { payload: 'https://files.example/note.ogg', filename: 'note.ogg' });
+    assert.deepStrictEqual(urls, ['https://files.example/note.ogg']);
+    assert.strictEqual(req.path, '/audio/transcriptions/sync');
+    assert.strictEqual(req.init.body.get('source_file').name, 'note.ogg');
+    assert.strictEqual(await req.init.body.get('source_file').text(), 'OggS');
+    assert.strictEqual(req.init.body.get('source_url'), null);
+  });
+
+  it('rejects a link that returns a web page, such as a YouTube URL', async function () {
+    const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => new Response('<html></html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }) });
+    await assert.rejects(buildRequest(client, 'transcribe-sync', { payload: 'https://www.youtube.com/watch?v=abc' }), /did not return an audio file.*"transcribe" operation/);
+  });
+
+  it('rejects files over 16 MiB before uploading', async function () {
+    const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => assert.fail('no request expected') });
+    await assert.rejects(buildRequest(client, 'transcribe-sync', { payload: Buffer.alloc(16 * 1024 * 1024 + 1) }), /larger than 16 MiB/);
+  });
+
+  it('rejects a payload that is neither a Buffer nor a URL', async function () {
+    const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => assert.fail('no request expected') });
+    await assert.rejects(buildRequest(client, 'transcribe-sync', { payload: 'hello' }), /must be a Buffer/);
+  });
+});
+
 describe('request builder', function () {
   const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => jsonResponse(MODELS) });
 

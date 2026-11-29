@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Audio: transcribe now (sync, up to 60 s)** operation (`transcribe-sync`): synchronous transcription of short audio (up to 60 s, 16 MiB) with `FluidSpeechPro`. The transcript comes back in the HTTP response, with no job polling. The language is detected; `{"include_ts": true}` (and `"ts_level": "word"`) in `msg.params` adds timestamps. Clear node status for audio longer than 60 s and for accounts without access. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`.
+- **Transcribe a voice note** example flow.
+
+### Changed
+
+- The editor's model suggestions for **transcribe** no longer list synchronous-only models.
+
 ## [0.1.1] - 2026-11-18
 
 ### Changed

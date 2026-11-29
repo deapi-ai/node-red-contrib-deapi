@@ -1,0 +1,91 @@
+[
+  {
+    "id": "tab4",
+    "type": "tab",
+    "label": "deAPI: transcribe a voice note"
+  },
+  {
+    "id": "cm4",
+    "type": "comment",
+    "z": "tab4",
+    "name": "Transcribe a short voice note (up to 60 s) right away, with no job polling. Use the transcribe operation for longer audio.",
+    "x": 440,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "in6",
+    "type": "inject",
+    "z": "tab4",
+    "name": "Go",
+    "props": [],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "x": 130,
+    "y": 100,
+    "wires": [
+      [
+        "rf4"
+      ]
+    ]
+  },
+  {
+    "id": "rf4",
+    "type": "file in",
+    "z": "tab4",
+    "name": "Read voice-note.webm",
+    "filename": "voice-note.webm",
+    "filenameType": "str",
+    "format": "",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "none",
+    "allProps": false,
+    "x": 300,
+    "y": 100,
+    "wires": [
+      [
+        "tr4"
+      ]
+    ]
+  },
+  {
+    "id": "tr4",
+    "type": "deapi",
+    "z": "tab4",
+    "name": "Transcribe now",
+    "deapi": "cfg1",
+    "operation": "transcribe-sync",
+    "model": "",
+    "prompt": "",
+    "params": "",
+    "output": "auto",
+    "timeout": "120",
+    "x": 520,
+    "y": 100,
+    "wires": [
+      [
+        "dbg4"
+      ]
+    ]
+  },
+  {
+    "id": "dbg4",
+    "type": "debug",
+    "z": "tab4",
+    "name": "Transcript",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 700,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "cfg1",
+    "type": "deapi-config",
+    "name": "deAPI"
+  }
+]

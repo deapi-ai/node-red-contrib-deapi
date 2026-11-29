@@ -38,7 +38,7 @@ module.exports = function (RED) {
       const msgParams = msg.params && typeof msg.params === 'object' ? msg.params : {};
 
       active += 1;
-      node.status({ fill: 'blue', shape: 'dot', text: `${operation}: submitting` });
+      node.status({ fill: 'blue', shape: 'dot', text: `${operation}: ${(OPERATIONS[operation] || {}).sync ? 'transcribing' : 'submitting'}` });
       try {
         const result = await runOperation(
           node.configNode.getClient(),
@@ -75,7 +75,7 @@ module.exports = function (RED) {
         done();
       } catch (err) {
         active -= 1;
-        node.status({ fill: 'red', shape: 'ring', text: err.message.slice(0, 60) });
+        node.status({ fill: 'red', shape: 'ring', text: err.status || err.message.slice(0, 60) });
         msg.deapi = { operation, error: err.message, requestId: err.job ? err.job.request_id : undefined };
         done(err);
       }

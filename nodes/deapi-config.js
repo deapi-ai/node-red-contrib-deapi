@@ -31,7 +31,9 @@ module.exports = function (RED) {
     try {
       const models = await configNode.getClient().listModels();
       const op = OPERATIONS[req.query.operation];
-      const filtered = op ? models.filter((m) => (m.inference_types || []).some((t) => t === op.inference || (op.inference === 'audio_file2text' && /2text$/.test(t)))) : models;
+      // Async transcription accepts every *2text audio type except the synchronous one, which has its own operation.
+      const matches = (t) => t === op.inference || (op.inference === 'audio_file2text' && /2text$/.test(t) && t !== 'audio_sync2text');
+      const filtered = op ? models.filter((m) => (m.inference_types || []).some(matches)) : models;
       res.json(filtered.map((m) => ({ slug: m.slug, name: m.name || m.slug })));
     } catch (err) {
       res.status(err.statusCode || 500).json({ error: err.message });
