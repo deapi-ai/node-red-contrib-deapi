@@ -13,7 +13,7 @@
 | Video: animate an image | image `Buffer`/URL + `msg.prompt` | MP4 `Buffer` | LTX-2.5 22B |
 | Audio: text to speech | text | MP3 `Buffer` | Kokoro (41 voices) |
 | Audio/Video: transcribe | audio/video `Buffer`, or a YouTube, X, Twitch, Kick or direct URL | text | Whisper Large V3 (CTranslate2) |
-| Audio: transcribe now (sync, up to 60 s) | audio `Buffer` or direct URL, up to 60 s | text | FluidSpeechPro |
+| Audio: transcribe fast (short audio clips) | short audio `Buffer` or direct URL | text | FluidSpeechPro |
 | Audio: generate music | description (`msg.params.lyrics` optional) | MP3 `Buffer` | ACE-Step 1.5 XL Turbo |
 | Text: create embeddings | text | vectors (array) | BGE-M3 |
 
@@ -49,14 +49,14 @@ The node submits a job, waits for it to finish (the node status shows progress) 
 
 Set **Output** to **Result URL only** (or `msg.output = "url"`) to skip the download and get the result URL instead. The URL is valid for a few hours.
 
-### Transcribe short audio right away
+### Fast transcription of short audio clips
 
-**Audio: transcribe now (sync, up to 60 s)** is for short clips such as voice notes or spoken commands. The transcript comes back in the same HTTP response (about 1.5 s for 10 s of audio): no job, no polling.
+**Audio: transcribe fast (short audio clips)** is fast transcription for short clips such as voice notes or spoken commands. The transcript comes back in the same HTTP response (about 1.5 s for 10 s of audio): no job, no polling. Longer audio needs the regular **Audio/Video: transcribe**.
 
-- Input: an audio `Buffer` (or a direct link to an audio file) of up to 60 s and 16 MiB. MP3, WAV, OGG, FLAC, AAC, M4A, WebM and MP4 work, including browser voice notes.
+- Input: a short audio `Buffer` (or a direct link to an audio file), currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai) for the current limits. MP3, WAV, OGG, FLAC, AAC, M4A, WebM and MP4 work, including browser voice notes.
 - Output: the text in `msg.payload`. `msg.deapi.transcript` has the detected `language` and the `duration` in seconds. Pass `{"include_ts": true}` in `msg.params` for timestamped `segments`, or `{"include_ts": true, "ts_level": "word"}` for word timestamps too.
-- Longer audio fails with the status **audio longer than 60 s**: use **Audio/Video: transcribe** for it.
-- Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`. The node then shows **sync transcription not available**: use **Audio/Video: transcribe** instead.
+- Audio that is too long fails with the API's message and the status **audio too long: use transcribe**: use **Audio/Video: transcribe** for it.
+- Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`. The node then shows **fast transcription not available**: use **Audio/Video: transcribe** instead.
 
 ### Overrides from the message
 
@@ -79,7 +79,7 @@ Import from **Menu → Import → Examples → @deapi/node-red-deapi**:
 
 - **Product photo cleanup**: image URL → upscale 4x → remove background → transparent PNG on disk
 - **Transcribe a video**: YouTube URL → Whisper transcript → text file
-- **Transcribe a voice note**: `voice-note.webm` from disk → synchronous transcript in the debug sidebar
+- **Transcribe a voice note**: `voice-note.webm` from disk → fast transcript in the debug sidebar
 - **Generate image, video and speech**: three prompts → `image.png`, `video.mp4`, `voice.mp3`
 
 Tip: run **upscale** before **remove background**. The upscaler returns an RGB image, so it would drop the transparency.

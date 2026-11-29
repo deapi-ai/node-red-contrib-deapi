@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Audio: transcribe now (sync, up to 60 s)** operation (`transcribe-sync`): synchronous transcription of short audio (up to 60 s, 16 MiB) with `FluidSpeechPro`. The transcript comes back in the HTTP response, with no job polling. The language is detected; `{"include_ts": true}` (and `"ts_level": "word"`) in `msg.params` adds timestamps. Clear node status for audio longer than 60 s and for accounts without access. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`.
+- **Audio: transcribe fast (short audio clips)** operation (`transcribe-sync`): fast, synchronous transcription of short audio clips (currently up to 60 s, see [docs.deapi.ai](https://docs.deapi.ai)) with `FluidSpeechPro`. The transcript comes back in the HTTP response, with no job polling. Longer audio needs the regular **transcribe** operation. The language is detected; `{"include_ts": true}` (and `"ts_level": "word"`) in `msg.params` adds timestamps. Clear node status for audio that is too long (the API's message plus a hint to use **transcribe**) and for accounts without access. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`.
 - **Transcribe a voice note** example flow.
 
 ### Changed

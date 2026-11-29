@@ -8,7 +8,7 @@
     "id": "cm4",
     "type": "comment",
     "z": "tab4",
-    "name": "Transcribe a short voice note (up to 60 s) right away, with no job polling. Use the transcribe operation for longer audio.",
+    "name": "Fast transcription of a short voice note, with no job polling. Use the regular transcribe operation for longer audio.",
     "x": 440,
     "y": 40,
     "wires": []

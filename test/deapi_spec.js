@@ -283,17 +283,15 @@ describe('sync transcription (mocked API)', function () {
     });
   });
 
-  it('explains audio longer than 60 s', function (done) {
+  it('passes the API message through for audio that is too long, with a hint', function (done) {
     mockFetch([
       jsonResponse({ message: 'The audio is 66.0 s long.', errors: { source_file: ['The audio is 66.0 s long; synchronous transcription takes up to 60 s. Use the asynchronous endpoint.'] } }, 422),
     ]);
     helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
       const n1 = helper.getNode('n1');
       expectError(n1, (message, status) => {
-        assert.match(message, /longer than 60 s/);
-        assert.match(message, /"transcribe" operation/);
-        assert.match(message, /66\.0 s long/);
-        assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'audio longer than 60 s' });
+        assert.match(message, /^Error: The audio is 66\.0 s long; synchronous transcription takes up to 60 s\. Use the asynchronous endpoint\. Use the "transcribe" operation/);
+        assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'audio too long: use transcribe' });
       }, done);
       n1.receive({ payload: Buffer.from('fake-audio') });
     });
@@ -303,13 +301,13 @@ describe('sync transcription (mocked API)', function () {
     ['a 404', () => new Response('', { status: 404 })],
     ['a 422 on model', () => jsonResponse({ message: 'This model is not available on your plan.', errors: { model: ['This model is not available on your plan.'] } }, 422)],
   ]) {
-    it(`explains that sync transcription is not available (${name})`, function (done) {
+    it(`explains that fast transcription is not available (${name})`, function (done) {
       mockFetch([response()]);
       helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
         const n1 = helper.getNode('n1');
         expectError(n1, (message, status) => {
           assert.match(message, /not available for this account/);
-          assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'sync transcription not available' });
+          assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'fast transcription not available' });
         }, done);
         n1.receive({ payload: Buffer.from('fake-audio') });
       });
@@ -391,9 +389,10 @@ describe('sync transcription request builder', function () {
     await assert.rejects(buildRequest(client, 'transcribe-sync', { payload: 'https://www.youtube.com/watch?v=abc' }), /did not return an audio file.*"transcribe" operation/);
   });
 
-  it('rejects files over 16 MiB before uploading', async function () {
+  it('leaves the size limit to the API (no client-side check)', async function () {
     const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => assert.fail('no request expected') });
-    await assert.rejects(buildRequest(client, 'transcribe-sync', { payload: Buffer.alloc(16 * 1024 * 1024 + 1) }), /larger than 16 MiB/);
+    const req = await buildRequest(client, 'transcribe-sync', { payload: Buffer.alloc(20 * 1024 * 1024) });
+    assert.strictEqual(req.init.body.get('source_file').size, 20 * 1024 * 1024);
   });
 
   it('rejects a payload that is neither a Buffer nor a URL', async function () {
