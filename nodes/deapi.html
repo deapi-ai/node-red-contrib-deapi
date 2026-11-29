@@ -13,6 +13,7 @@
       { value: 'transcribe-sync', label: 'Audio: fast transcription (short clips)', model: 'FluidSpeechPro', prompt: false, suggestions: ['FluidSpeechPro'] },
       { value: 'generate-music', label: 'Audio: generate music', model: 'AceStep_1_5_XL_Turbo_INT8', prompt: false },
       { value: 'embeddings', label: 'Text: create embeddings', model: 'Bge_M3_FP16', prompt: false },
+      { value: 'chat', label: 'Text: chat with an LLM', model: 'seed-2.0-mini', prompt: false, chat: true },
     ];
     function findOp(value) {
       return OPERATIONS.find(function (o) { return o.value === value; }) || OPERATIONS[0];
@@ -36,6 +37,11 @@
         },
         output: { value: 'auto' },
         timeout: { value: 600, validate: RED.validators.number(true) },
+        system: { value: '' },
+        temperature: { value: '', validate: RED.validators.number(true) },
+        maxTokens: { value: '', validate: RED.validators.number(true) },
+        reasoningEffort: { value: '' },
+        responseFormat: { value: 'text' },
       },
       inputs: 1,
       outputs: 1,
@@ -61,6 +67,8 @@
           var op = findOp($op.val());
           $('#node-input-model').attr('placeholder', op.model + ' (default)');
           $('.deapi-prompt-row').toggle(op.prompt);
+          $('.deapi-chat-row').toggle(!!op.chat);
+          $('.deapi-output-row').toggle(!op.chat);
           var list = $('#deapi-model-list').empty();
           if (op.suggestions) {
             // Not listed in the model catalog: fixed suggestions.
@@ -105,11 +113,43 @@
     <label for="node-input-prompt"><i class="fa fa-pencil"></i> Prompt</label>
     <input type="text" id="node-input-prompt" placeholder="or set msg.prompt" style="width: 70%" />
   </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-system"><i class="fa fa-user-secret"></i> System</label>
+    <input type="text" id="node-input-system" placeholder="system prompt (optional), or set msg.system" style="width: 70%" />
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-temperature"><i class="fa fa-thermometer-half"></i> Temperature</label>
+    <input type="text" id="node-input-temperature" placeholder="model default" style="width: 120px" />
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-maxTokens"><i class="fa fa-text-width"></i> Max tokens</label>
+    <input type="text" id="node-input-maxTokens" placeholder="model default" style="width: 120px" />
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-reasoningEffort"><i class="fa fa-lightbulb-o"></i> Reasoning</label>
+    <select id="node-input-reasoningEffort" style="width: 70%">
+      <option value="">Model default</option>
+      <option value="none">none (off)</option>
+      <option value="minimal">minimal</option>
+      <option value="low">low</option>
+      <option value="medium">medium</option>
+      <option value="high">high</option>
+      <option value="xhigh">xhigh</option>
+      <option value="max">max</option>
+    </select>
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-responseFormat"><i class="fa fa-code"></i> Response</label>
+    <select id="node-input-responseFormat" style="width: 70%">
+      <option value="text">Text</option>
+      <option value="json">JSON object (parsed into msg.payload)</option>
+    </select>
+  </div>
   <div class="form-row">
     <label for="node-input-params"><i class="fa fa-sliders"></i> Extra params</label>
     <input type="text" id="node-input-params" placeholder='{"width": 1024, "height": 768}' style="width: 70%" />
   </div>
-  <div class="form-row">
+  <div class="form-row deapi-output-row">
     <label for="node-input-output"><i class="fa fa-sign-out"></i> Output</label>
     <select id="node-input-output" style="width: 70%">
       <option value="auto">File as Buffer / text / JSON</option>
@@ -123,24 +163,25 @@
 </script>
 
 <script type="text/markdown" data-help-name="deapi">
-Runs AI models on [deAPI](https://deapi.ai): images, video, speech, transcription, music and embeddings.
-The node submits a job, waits for it to finish and returns the result.
+Runs AI models on [deAPI](https://deapi.ai): images, video, speech, transcription, music, embeddings and chat (LLM).
+The node submits a job, waits for it to finish and returns the result. **Chat** returns the model's reply from a single request.
 
 ### Inputs
 
-: payload (string | Buffer) : The prompt or text for text operations. An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**. A short audio clip as a `Buffer` or a direct link to an audio file for **fast transcription**.
+: payload (string | Buffer | array) : The prompt or text for text operations. For **chat** the user message, or an array of chat messages (`[{"role": "user", "content": "..."}]`). An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**. A short audio clip as a `Buffer` or a direct link to an audio file for **fast transcription**.
 : prompt (string) : Optional. Prompt for **edit image** and **animate image**. Overrides the node property.
 : model (string) : Optional. A deAPI model slug. Overrides the node property.
 : params (object) : Optional. Extra API fields, for example `{"width": 1024, "height": 768, "steps": 4}` or `{"voice": "bm_george", "lang": "en-gb"}`. Merged over the node's extra params.
 : filename (string) : Optional. File name for uploaded Buffers, for example `speech.wav`.
+: system (string) : Optional. System prompt for **chat**. Overrides the node property. Not added when the messages already have a system message.
 : operation (string) : Optional. Overrides the operation, for example `remove-background`.
 : output (string) : Optional. Overrides the **Output** property: `"url"` returns only the result URL (no download), `"auto"` returns the file, text or JSON.
 
 ### Outputs
 
-: payload (Buffer | string | array) : The generated file as a `Buffer` (image, video, audio), the text (OCR, transcription) or the embedding vectors. With **Output: Result URL only** it is the result URL.
+: payload (Buffer | string | array | object) : The generated file as a `Buffer` (image, video, audio), the text (OCR, transcription, chat reply), the embedding vectors, or the parsed object for chat with **Response: JSON object**. With **Output: Result URL only** it is the result URL.
 : contentType (string) : MIME type of the downloaded file, for example `image/png` or `video/mp4`.
-: deapi (object) : `requestId`, `model`, `resultUrl` (valid for a few hours) and `price`. For transcription also `transcript`: the full result with `language` and, with `{"include_ts": true}` in params, `segments` with timestamps. Fast transcription also adds `duration` (seconds of audio) to `transcript`.
+: deapi (object) : `requestId`, `model`, `resultUrl` (valid for a few hours) and `price`. For transcription also `transcript`: the full result with `language` and, with `{"include_ts": true}` in params, `segments` with timestamps. Fast transcription also adds `duration` (seconds of audio) to `transcript`. For chat also `chat`: the full chat completion, with `usage` (tokens and `cost` in USD) and the reasoning text in `choices[0].message.reasoning_content`.
 
 ### Operations
 
@@ -158,6 +199,7 @@ The node submits a job, waits for it to finish and returns the result.
 | Audio: fast transcription (short clips) | short audio clip | FluidSpeechPro |
 | Audio: generate music | description | AceStep_1_5_XL_Turbo_INT8 |
 | Text: create embeddings | text | Bge_M3_FP16 |
+| Text: chat with an LLM | message or messages | seed-2.0-mini |
 
 After you deploy the config node, the **Model** field suggests every model available for the selected operation.
 
@@ -171,6 +213,16 @@ Fast transcription for short clips such as voice notes or spoken commands: the t
 - Audio that is too long fails with the API's message and the status **audio too long: use transcribe**.
 - Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`. The node then shows **fast transcription not available**: use **transcribe** instead.
 - **Output: Result URL only** does not apply, the node always returns the text.
+
+### Chat (LLM)
+
+Runs chat models (DeepSeek, GLM, Qwen, Kimi, Seed and others) through deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`), with the same API key. After you deploy the config node, the **Model** field suggests the available chat models.
+
+- **System**, **Temperature** (0 to 2), **Max tokens** and **Reasoning** are sent only when set. Max tokens includes reasoning tokens: a small value with reasoning on can leave the reply empty. **Reasoning: none** turns reasoning off; some models accept only some levels (see the [deAPI docs](https://docs.deapi.ai)).
+- **Response: JSON object** asks for JSON (`response_format: {"type": "json_object"}`) and parses it into `msg.payload`.
+- Anything else from the OpenAI Chat Completions API goes in **Extra params** or `msg.params`, for example `{"top_p": 0.9}`, `tools`, or a `json_schema` response format. Tool calls are in `msg.deapi.chat.choices[0].message.tool_calls`.
+- For a conversation, pass the whole history as an array in `msg.payload`.
+- `msg.deapi.price` is the exact charge (`usage.cost`). Each message is one billed request; the node does not retry it.
 
 ### Details
 

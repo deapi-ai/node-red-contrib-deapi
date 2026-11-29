@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows
 
 - **Audio: fast transcription (short clips)** operation (`transcribe-sync`): fast, synchronous transcription of short audio clips (currently up to 60 s, see [docs.deapi.ai](https://docs.deapi.ai)) with `FluidSpeechPro`. The transcript comes back in the HTTP response, with no job polling. Longer audio needs the regular **transcribe** operation. The language is detected; `{"include_ts": true}` (and `"ts_level": "word"`) in `msg.params` adds timestamps. Clear node status for audio that is too long (the API's message plus a hint to use **transcribe**) and for accounts without access. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`.
 - **Transcribe a voice note** example flow.
+- **Text: chat with an LLM** operation (`chat`): chat completions through deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`, same API key). `msg.payload` is the user message or an array of messages, `msg.system` an optional system prompt. Settings for temperature, max tokens, reasoning effort and a JSON response (parsed into `msg.payload`); other fields through `msg.params`. The reply is in `msg.payload`, the full completion (with `usage.cost` and `reasoning_content`) in `msg.deapi.chat`. Model suggestions come from `GET /v1/models` (chat models only).
+- **Chat URL** in the deAPI config node, to change the base URL of the OpenAI-compatible API.
+- **Chat with an LLM** example flow.
 
 ### Changed
 

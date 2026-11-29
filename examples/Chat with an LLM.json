@@ -1,0 +1,143 @@
+[
+  {
+    "id": "tab5",
+    "type": "tab",
+    "label": "deAPI: chat"
+  },
+  {
+    "id": "cm5",
+    "type": "comment",
+    "z": "tab5",
+    "name": "Ask a chat model a question, or get JSON back. Reasoning is off and the reply is short to keep the cost low.",
+    "x": 420,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "in5a",
+    "type": "inject",
+    "z": "tab5",
+    "name": "Question",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "What is Node-RED? Answer in one sentence.",
+    "payloadType": "str",
+    "x": 140,
+    "y": 100,
+    "wires": [
+      [
+        "chat5a"
+      ]
+    ]
+  },
+  {
+    "id": "chat5a",
+    "type": "deapi",
+    "z": "tab5",
+    "name": "Chat",
+    "deapi": "cfg1",
+    "operation": "chat",
+    "model": "seed-2.0-mini",
+    "prompt": "",
+    "params": "",
+    "output": "auto",
+    "timeout": "120",
+    "system": "You are a concise assistant.",
+    "temperature": "",
+    "maxTokens": "200",
+    "reasoningEffort": "none",
+    "responseFormat": "text",
+    "x": 330,
+    "y": 100,
+    "wires": [
+      [
+        "dbg5a"
+      ]
+    ]
+  },
+  {
+    "id": "dbg5a",
+    "type": "debug",
+    "z": "tab5",
+    "name": "Answer",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 520,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "in5b",
+    "type": "inject",
+    "z": "tab5",
+    "name": "Product review",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "The headphones sound great and the battery lasts all week, but the case feels cheap.",
+    "payloadType": "str",
+    "x": 160,
+    "y": 180,
+    "wires": [
+      [
+        "chat5b"
+      ]
+    ]
+  },
+  {
+    "id": "chat5b",
+    "type": "deapi",
+    "z": "tab5",
+    "name": "Review to JSON",
+    "deapi": "cfg1",
+    "operation": "chat",
+    "model": "seed-2.0-mini",
+    "prompt": "",
+    "params": "",
+    "output": "auto",
+    "timeout": "120",
+    "system": "Return a JSON object with the keys sentiment (positive, negative or mixed) and summary (at most 12 words).",
+    "temperature": "0",
+    "maxTokens": "200",
+    "reasoningEffort": "none",
+    "responseFormat": "json",
+    "x": 360,
+    "y": 180,
+    "wires": [
+      [
+        "dbg5b"
+      ]
+    ]
+  },
+  {
+    "id": "dbg5b",
+    "type": "debug",
+    "z": "tab5",
+    "name": "Review JSON and cost",
+    "active": true,
+    "tosidebar": true,
+    "complete": "true",
+    "targetType": "full",
+    "x": 570,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "cfg1",
+    "type": "deapi-config",
+    "name": "deAPI"
+  }
+]

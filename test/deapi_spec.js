@@ -4,7 +4,7 @@ const assert = require('assert');
 const helper = require('node-red-node-test-helper');
 const deapiNode = require('../nodes/deapi.js');
 const configNode = require('../nodes/deapi-config.js');
-const { DeapiClient, buildRequest } = require('../lib/client');
+const { DeapiClient, buildRequest, buildChatBody, runOperation } = require('../lib/client');
 
 helper.init(require.resolve('node-red'));
 
@@ -399,6 +399,267 @@ describe('sync transcription request builder', function () {
   it('rejects a payload that is neither a Buffer nor a URL', async function () {
     const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => assert.fail('no request expected') });
     await assert.rejects(buildRequest(client, 'transcribe-sync', { payload: 'hello' }), /must be a Buffer/);
+  });
+});
+
+describe('chat (mocked OpenAI-compatible API)', function () {
+  let realFetch;
+  let calls;
+
+  beforeEach(function (done) {
+    realFetch = globalThis.fetch;
+    calls = [];
+    helper.startServer(done);
+  });
+
+  afterEach(function (done) {
+    globalThis.fetch = realFetch;
+    helper.unload().then(() => helper.stopServer(done));
+  });
+
+  function mockFetch(responses) {
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), init });
+      const next = responses.shift();
+      if (!next) throw new Error('unexpected fetch ' + url);
+      return typeof next === 'function' ? next(url, init) : next;
+    };
+  }
+
+  function completion(content, extra = {}) {
+    return {
+      id: 'chatcmpl-1',
+      object: 'chat.completion',
+      model: 'seed-2.0-mini',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content, reasoning_content: 'thinking...' } }],
+      usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17, cost: 0.0000123 },
+      ...extra,
+    };
+  }
+
+  it('sends the message with the node settings and returns the reply', function (done) {
+    const response = completion('Node-RED is a flow-based tool.');
+    mockFetch([jsonResponse(response)]);
+    const settings = { system: 'Be brief.', temperature: '0.2', maxTokens: '100', reasoningEffort: 'none', responseFormat: 'text' };
+    helper.load([configNode, deapiNode], flow('chat', settings), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function (msg) {
+        try {
+          assert.strictEqual(msg.payload, 'Node-RED is a flow-based tool.');
+          assert.strictEqual(msg.deapi.operation, 'chat');
+          assert.strictEqual(msg.deapi.model, 'seed-2.0-mini');
+          assert.strictEqual(msg.deapi.requestId, 'chatcmpl-1');
+          assert.strictEqual(msg.deapi.price, 0.0000123);
+          assert.strictEqual(msg.deapi.resultUrl, null);
+          assert.deepStrictEqual(msg.deapi.chat, response);
+          assert.strictEqual(msg.deapi.chat.choices[0].message.reasoning_content, 'thinking...');
+          assert.strictEqual(calls.length, 1);
+          assert.strictEqual(calls[0].url, 'https://oai.deapi.ai/v1/chat/completions');
+          assert.strictEqual(calls[0].init.method, 'POST');
+          assert.strictEqual(calls[0].init.headers.Authorization, 'Bearer k');
+          assert.strictEqual(calls[0].init.headers['Content-Type'], 'application/json');
+          assert.deepStrictEqual(JSON.parse(calls[0].init.body), {
+            model: 'seed-2.0-mini',
+            messages: [
+              { role: 'system', content: 'Be brief.' },
+              { role: 'user', content: 'What is Node-RED?' },
+            ],
+            temperature: 0.2,
+            max_tokens: 100,
+            reasoning_effort: 'none',
+            stream: false,
+          });
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: 'What is Node-RED?' });
+    });
+  });
+
+  it('takes a message array, msg.model, msg.system and msg.params; keeps an existing system message', function (done) {
+    mockFetch([jsonResponse(completion('Why did the chicken...', { model: 'qwen3.8-flash' }))]);
+    helper.load([configNode, deapiNode], flow('chat', { system: 'Node system', params: '{"top_p": 0.5}' }), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function (msg) {
+        try {
+          const body = JSON.parse(calls[0].init.body);
+          assert.strictEqual(body.model, 'qwen3.8-flash');
+          assert.deepStrictEqual(body.messages, messages);
+          assert.strictEqual(body.top_p, 0.5);
+          assert.strictEqual(body.max_tokens, 50);
+          assert.strictEqual(body.stream, false, 'streaming is always off');
+          assert.strictEqual(body.temperature, undefined, 'unset settings are not sent');
+          assert.strictEqual(msg.deapi.model, 'qwen3.8-flash');
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      const messages = [
+        { role: 'system', content: 'Tell jokes.' },
+        { role: 'user', content: 'One more' },
+      ];
+      helper.getNode('n1').receive({ payload: messages, model: 'qwen3.8-flash', system: 'ignored', params: { max_tokens: 50, stream: true } });
+    });
+  });
+
+  it('adds msg.system to a plain message', function (done) {
+    mockFetch([jsonResponse(completion('ok'))]);
+    helper.load([configNode, deapiNode], flow('chat'), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function () {
+        try {
+          assert.deepStrictEqual(JSON.parse(calls[0].init.body).messages, [
+            { role: 'system', content: 'From the message' },
+            { role: 'user', content: 'hi' },
+          ]);
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: 'hi', system: 'From the message' });
+    });
+  });
+
+  it('parses the reply with Response: JSON object', function (done) {
+    mockFetch([jsonResponse(completion('{"sentiment": "mixed", "summary": "Good sound, cheap case"}'))]);
+    helper.load([configNode, deapiNode], flow('chat', { responseFormat: 'json' }), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function (msg) {
+        try {
+          assert.deepStrictEqual(JSON.parse(calls[0].init.body).response_format, { type: 'json_object' });
+          assert.deepStrictEqual(msg.payload, { sentiment: 'mixed', summary: 'Good sound, cheap case' });
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: 'Review: good sound, cheap case' });
+    });
+  });
+
+  it('reads the price from the X-DeAPI-Cost header when usage has no cost', function (done) {
+    const response = completion('ok');
+    delete response.usage.cost;
+    mockFetch([new Response(JSON.stringify(response), { headers: { 'Content-Type': 'application/json', 'X-DeAPI-Cost': '0.00002' } })]);
+    helper.load([configNode, deapiNode], flow('chat'), { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function (msg) {
+        try {
+          assert.strictEqual(msg.deapi.price, 0.00002);
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: 'hi' });
+    });
+  });
+
+  it('reports OpenAI-shaped errors once, without retrying', function (done) {
+    mockFetch([jsonResponse({ error: { message: 'Insufficient balance.', type: 'insufficient_quota', code: 'insufficient_balance' } }, 402)]);
+    helper.load([configNode, deapiNode], flow('chat'), { c1: { apiKey: 'k' } }, function () {
+      const n1 = helper.getNode('n1');
+      n1.on('call:error', function (call) {
+        try {
+          assert.match(String(call.args[0]), /\/chat\/completions failed with 402: Insufficient balance\./);
+          assert.strictEqual(calls.length, 1);
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      n1.receive({ payload: 'hi' });
+    });
+  });
+
+  it('rejects a payload that is not a message or a message array', function (done) {
+    helper.load([configNode, deapiNode], flow('chat'), { c1: { apiKey: 'k' } }, function () {
+      const n1 = helper.getNode('n1');
+      n1.on('call:error', function (call) {
+        try {
+          assert.match(String(call.args[0]), /user message \(string\) or an array of chat messages/);
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      mockFetch([]);
+      n1.receive({ payload: [{ content: 'no role' }] });
+    });
+  });
+
+  it('suggests only chat models (entries with pricing) from the OpenAI-compatible model list', function (done) {
+    mockFetch([
+      jsonResponse({
+        object: 'list',
+        data: [
+          { id: 'seed-2.0-mini', object: 'model', pricing: { prompt: '0.0000001', completion: '0.0000004' } },
+          { id: 'WhisperLargeV3Ct2', object: 'model' },
+          { id: 'glm-5.3', object: 'model', pricing: { prompt: '0.000001', completion: '0.000003' } },
+        ],
+      }),
+    ]);
+    helper.load([configNode, deapiNode], flow('chat'), { c1: { apiKey: 'k' } }, function () {
+      helper
+        .request()
+        .get('/deapi/models/c1?operation=chat')
+        .expect(200)
+        .end(function (err, res) {
+          if (err) return done(err);
+          try {
+            assert.deepStrictEqual(res.body, [
+              { slug: 'seed-2.0-mini', name: 'seed-2.0-mini' },
+              { slug: 'glm-5.3', name: 'glm-5.3' },
+            ]);
+            assert.strictEqual(calls[0].url, 'https://oai.deapi.ai/v1/models');
+            done();
+          } catch (e) {
+            done(e);
+          }
+        });
+    });
+  });
+
+  it('uses the Chat URL from the config node', function (done) {
+    mockFetch([jsonResponse(completion('ok'))]);
+    const nodes = flow('chat');
+    nodes[0].oaiBaseUrl = 'https://oai.example.test/v1/';
+    helper.load([configNode, deapiNode], nodes, { c1: { apiKey: 'k' } }, function () {
+      helper.getNode('out').on('input', function () {
+        try {
+          assert.strictEqual(calls[0].url, 'https://oai.example.test/v1/chat/completions');
+          done();
+        } catch (err) {
+          done(err);
+        }
+      });
+      helper.getNode('n1').receive({ payload: 'hi' });
+    });
+  });
+});
+
+describe('chat body builder', function () {
+  it('joins text parts of array content', async function () {
+    const client = new DeapiClient({
+      apiKey: 'k',
+      fetchImpl: async () => jsonResponse({ id: 'c', model: 'm', choices: [{ message: { content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] } }], usage: {} }),
+    });
+    const result = await runOperation(client, 'chat', { payload: 'hi' });
+    assert.strictEqual(result.payload, 'ab');
+    assert.strictEqual(result.job.price, null);
+  });
+
+  it('defaults to seed-2.0-mini and never streams', function () {
+    assert.deepStrictEqual(buildChatBody({ payload: 'hi', params: { stream: true } }), { model: 'seed-2.0-mini', messages: [{ role: 'user', content: 'hi' }], stream: false });
+  });
+
+  it('rejects empty input', function () {
+    assert.throws(() => buildChatBody({ payload: '  ' }), /user message/);
+    assert.throws(() => buildChatBody({ payload: [] }), /user message/);
+  });
+
+  it('is not built as an API v2 request', async function () {
+    const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => assert.fail('no request expected') });
+    await assert.rejects(buildRequest(client, 'chat', { payload: 'hi' }), /OpenAI-compatible API/);
   });
 });
 
