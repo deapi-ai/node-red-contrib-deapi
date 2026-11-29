@@ -13,7 +13,7 @@
 | Video: animate an image | image `Buffer`/URL + `msg.prompt` | MP4 `Buffer` | LTX-2.5 22B |
 | Audio: text to speech | text | MP3 `Buffer` | Kokoro (41 voices) |
 | Audio/Video: transcribe | audio/video `Buffer`, or a YouTube, X, Twitch, Kick or direct URL | text | Whisper Large V3 (CTranslate2) |
-| Audio: transcribe fast (short audio clips) | short audio `Buffer` or direct URL | text | FluidSpeechPro |
+| Audio: fast transcription (short clips) | short audio `Buffer` or direct URL | text | FluidSpeechPro |
 | Audio: generate music | description (`msg.params.lyrics` optional) | MP3 `Buffer` | ACE-Step 1.5 XL Turbo |
 | Text: create embeddings | text | vectors (array) | BGE-M3 |
 
@@ -51,7 +51,7 @@ Set **Output** to **Result URL only** (or `msg.output = "url"`) to skip the down
 
 ### Fast transcription of short audio clips
 
-**Audio: transcribe fast (short audio clips)** is fast transcription for short clips such as voice notes or spoken commands. The transcript comes back in the same HTTP response (about 1.5 s for 10 s of audio): no job, no polling. Longer audio needs the regular **Audio/Video: transcribe**.
+**Audio: fast transcription (short clips)** is fast transcription for short clips such as voice notes or spoken commands. The transcript comes back in the same HTTP response (about 1.5 s for 10 s of audio): no job, no polling. Longer audio needs the regular **Audio/Video: transcribe**.
 
 - Input: a short audio `Buffer` (or a direct link to an audio file), currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai) for the current limits. MP3, WAV, OGG, FLAC, AAC, M4A, WebM and MP4 work, including browser voice notes.
 - Output: the text in `msg.payload`. `msg.deapi.transcript` has the detected `language` and the `duration` in seconds. Pass `{"include_ts": true}` in `msg.params` for timestamped `segments`, or `{"include_ts": true, "ts_level": "word"}` for word timestamps too.

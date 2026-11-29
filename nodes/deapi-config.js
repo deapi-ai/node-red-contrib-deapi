@@ -28,9 +28,13 @@ module.exports = function (RED) {
       res.status(404).json({ error: 'Deploy the deAPI config node first to load the model list.' });
       return;
     }
+    const op = OPERATIONS[req.query.operation];
+    if (op && op.suggestions) {
+      res.json(op.suggestions.map((slug) => ({ slug, name: slug })));
+      return;
+    }
     try {
       const models = await configNode.getClient().listModels();
-      const op = OPERATIONS[req.query.operation];
       // Async transcription accepts every *2text audio type except the synchronous one, which has its own operation.
       const matches = (t) => t === op.inference || (op.inference === 'audio_file2text' && /2text$/.test(t) && t !== 'audio_sync2text');
       const filtered = op ? models.filter((m) => (m.inference_types || []).some(matches)) : models;

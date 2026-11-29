@@ -327,7 +327,7 @@ describe('sync transcription (mocked API)', function () {
     });
   });
 
-  it('serves only sync models for transcribe-sync and hides them from transcribe', function (done) {
+  it('suggests FluidSpeechPro for transcribe-sync without the catalog and hides sync models from transcribe', function (done) {
     mockFetch([
       jsonResponse({
         data: [
@@ -345,6 +345,7 @@ describe('sync transcription (mocked API)', function () {
           if (err) return done(err);
           try {
             assert.deepStrictEqual(res.body.map((m) => m.slug), ['FluidSpeechPro']);
+            assert.strictEqual(calls.length, 0, 'no catalog request');
           } catch (e) {
             return done(e);
           }

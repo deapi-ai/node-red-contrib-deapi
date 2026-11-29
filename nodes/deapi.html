@@ -10,7 +10,7 @@
       { value: 'animate-image', label: 'Video: animate an image', model: 'Ltx2_5_22B_Dist_INT8', prompt: true },
       { value: 'text-to-speech', label: 'Audio: text to speech', model: 'Kokoro', prompt: false },
       { value: 'transcribe', label: 'Audio/Video: transcribe (file or URL)', model: 'WhisperLargeV3Ct2', prompt: false },
-      { value: 'transcribe-sync', label: 'Audio: transcribe fast (short audio clips)', model: 'FluidSpeechPro', prompt: false },
+      { value: 'transcribe-sync', label: 'Audio: fast transcription (short clips)', model: 'FluidSpeechPro', prompt: false, suggestions: ['FluidSpeechPro'] },
       { value: 'generate-music', label: 'Audio: generate music', model: 'AceStep_1_5_XL_Turbo_INT8', prompt: false },
       { value: 'embeddings', label: 'Text: create embeddings', model: 'Bge_M3_FP16', prompt: false },
     ];
@@ -62,6 +62,11 @@
           $('#node-input-model').attr('placeholder', op.model + ' (default)');
           $('.deapi-prompt-row').toggle(op.prompt);
           var list = $('#deapi-model-list').empty();
+          if (op.suggestions) {
+            // Not listed in the model catalog: fixed suggestions.
+            op.suggestions.forEach(function (slug) { list.append($('<option></option>').val(slug).text(slug)); });
+            return;
+          }
           var configId = $('#node-input-deapi').val();
           if (!configId || configId === '_ADD_') return;
           $.getJSON('deapi/models/' + encodeURIComponent(configId) + '?operation=' + encodeURIComponent(op.value))
@@ -123,7 +128,7 @@ The node submits a job, waits for it to finish and returns the result.
 
 ### Inputs
 
-: payload (string | Buffer) : The prompt or text for text operations. An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**. A short audio clip as a `Buffer` or a direct link to an audio file for **transcribe fast**.
+: payload (string | Buffer) : The prompt or text for text operations. An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**. A short audio clip as a `Buffer` or a direct link to an audio file for **fast transcription**.
 : prompt (string) : Optional. Prompt for **edit image** and **animate image**. Overrides the node property.
 : model (string) : Optional. A deAPI model slug. Overrides the node property.
 : params (object) : Optional. Extra API fields, for example `{"width": 1024, "height": 768, "steps": 4}` or `{"voice": "bm_george", "lang": "en-gb"}`. Merged over the node's extra params.
@@ -150,13 +155,13 @@ The node submits a job, waits for it to finish and returns the result.
 | Video: animate an image | image + prompt | Ltx2_5_22B_Dist_INT8 |
 | Audio: text to speech | text | Kokoro |
 | Audio/Video: transcribe | file or URL | WhisperLargeV3Ct2 |
-| Audio: transcribe fast (short audio clips) | short audio clip | FluidSpeechPro |
+| Audio: fast transcription (short clips) | short audio clip | FluidSpeechPro |
 | Audio: generate music | description | AceStep_1_5_XL_Turbo_INT8 |
 | Text: create embeddings | text | Bge_M3_FP16 |
 
 After you deploy the config node, the **Model** field suggests every model available for the selected operation.
 
-### Transcribe fast (short audio clips)
+### Fast transcription (short clips)
 
 Fast transcription for short clips such as voice notes or spoken commands: the transcript comes back in the same HTTP response (about 1.5 s for 10 s of audio), with no job and no polling. Longer audio needs the regular **transcribe** operation.
 
