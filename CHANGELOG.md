@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 - **Text: chat with an LLM** operation (`chat`): chat completions through deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`, same API key). `msg.payload` is the user message or an array of messages, `msg.system` an optional system prompt. Settings for temperature, max tokens, reasoning effort and a JSON response (parsed into `msg.payload`); other fields through `msg.params`. The reply is in `msg.payload`, the full completion (with `usage.cost` and `reasoning_content`) in `msg.deapi.chat`. Model suggestions come from `GET /v1/models` (chat models only).
 - **Chat URL** in the deAPI config node, to change the base URL of the OpenAI-compatible API.
 - **Chat with an LLM** example flow.
+- **Web: search** (`web-search`) and **Web: read pages (contents)** (`web-contents`) operations, synchronous: the results come back in one request. Search takes the query in `msg.payload` and returns the results array; contents takes a URL or an array of URLs and returns one entry per page, keeping `status` and `reason` for pages that could not be read. Editor settings for mode, number of results, domains and the content to return (text, excerpts, summary); other fields through `msg.params`. `msg.deapi.cost` holds the amount charged. Web search is in limited availability; accounts without access get a 404, shown as **web search not available**.
+- **Search the web and read pages** example flow.
 
 ### Changed
 

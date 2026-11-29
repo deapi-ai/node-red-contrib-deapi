@@ -1,0 +1,145 @@
+[
+  {
+    "id": "tab6",
+    "type": "tab",
+    "label": "deAPI: web search"
+  },
+  {
+    "id": "cm6",
+    "type": "comment",
+    "z": "tab6",
+    "name": "Search the web (quick mode, 5 results with excerpts), or read the text of known pages. Web search is in limited availability.",
+    "x": 440,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "in6a",
+    "type": "inject",
+    "z": "tab6",
+    "name": "Query",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "open-source text-to-image models released this year",
+    "payloadType": "str",
+    "x": 130,
+    "y": 100,
+    "wires": [
+      [
+        "ws6"
+      ]
+    ]
+  },
+  {
+    "id": "ws6",
+    "type": "deapi",
+    "z": "tab6",
+    "name": "Web search",
+    "deapi": "cfg1",
+    "operation": "web-search",
+    "model": "",
+    "prompt": "",
+    "params": "",
+    "output": "auto",
+    "timeout": "120",
+    "webMode": "quick",
+    "webLimit": "5",
+    "webDomains": "",
+    "webText": false,
+    "webExcerpts": true,
+    "webSummary": false,
+    "x": 310,
+    "y": 100,
+    "wires": [
+      [
+        "dbg6a"
+      ]
+    ]
+  },
+  {
+    "id": "dbg6a",
+    "type": "debug",
+    "z": "tab6",
+    "name": "Results",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 490,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "in6b",
+    "type": "inject",
+    "z": "tab6",
+    "name": "Page URLs",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "topic": "",
+    "payload": "[\"https://nodered.org\",\"https://nodered.org/this-page-does-not-exist\"]",
+    "payloadType": "json",
+    "x": 140,
+    "y": 180,
+    "wires": [
+      [
+        "wc6"
+      ]
+    ]
+  },
+  {
+    "id": "wc6",
+    "type": "deapi",
+    "z": "tab6",
+    "name": "Read pages",
+    "deapi": "cfg1",
+    "operation": "web-contents",
+    "model": "",
+    "prompt": "",
+    "params": "{\"text\": {\"max_length\": 2000}}",
+    "output": "auto",
+    "timeout": "120",
+    "webMode": "",
+    "webLimit": "",
+    "webDomains": "",
+    "webText": true,
+    "webExcerpts": false,
+    "webSummary": false,
+    "x": 320,
+    "y": 180,
+    "wires": [
+      [
+        "dbg6b"
+      ]
+    ]
+  },
+  {
+    "id": "dbg6b",
+    "type": "debug",
+    "z": "tab6",
+    "name": "Pages and cost",
+    "active": true,
+    "tosidebar": true,
+    "complete": "true",
+    "targetType": "full",
+    "x": 510,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "cfg1",
+    "type": "deapi-config",
+    "name": "deAPI"
+  }
+]

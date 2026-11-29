@@ -35,6 +35,11 @@ module.exports = function (RED) {
       return;
     }
     try {
+      if (op && op.web) {
+        // Web operations take no model.
+        res.json([]);
+        return;
+      }
       if (op && op.oai) {
         const chatModels = await configNode.getClient().listChatModels();
         res.json(chatModels.map((m) => ({ slug: m.id, name: m.id })));

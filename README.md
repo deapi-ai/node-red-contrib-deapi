@@ -1,6 +1,6 @@
 # @deapi/node-red-deapi
 
-[Node-RED](https://nodered.org) nodes for [deAPI](https://deapi.ai). They run open-source AI models for images, video, speech, transcription, music, embeddings and chat (LLM), with one API key and pay-per-use pricing.
+[Node-RED](https://nodered.org) nodes for [deAPI](https://deapi.ai). They run open-source AI models for images, video, speech, transcription, music, embeddings and chat (LLM), and search the web, with one API key and pay-per-use pricing.
 
 | Operation | Input (`msg.payload`) | Output (`msg.payload`) | Default model |
 | --- | --- | --- | --- |
@@ -17,6 +17,8 @@
 | Audio: generate music | description (`msg.params.lyrics` optional) | MP3 `Buffer` | ACE-Step 1.5 XL Turbo |
 | Text: create embeddings | text | vectors (array) | BGE-M3 |
 | Text: chat with an LLM | message, or an array of messages | reply text (or parsed JSON) | seed-2.0-mini |
+| Web: search | search query | results (array) | none |
+| Web: read pages (contents) | page URL or array of URLs | pages (array) | none |
 
 Every other model in the deAPI catalog can be selected in the **Model** field.
 
@@ -71,6 +73,14 @@ Set **Output** to **Result URL only** (or `msg.output = "url"`) to skip the down
 
 Each message is one billed request. The node does not stream and does not retry.
 
+### Web search and page contents
+
+**Web: search** and **Web: read pages (contents)** are synchronous: the results come back in one request, with no job and no polling. Web search is in limited availability; accounts without access get a 404, and the node then shows **web search not available**.
+
+- **Web: search**: `msg.payload` is the query. `msg.payload` comes back as the ranked results: `[{ url, title, published_at?, author?, image? }]`. In the editor pick the **Mode** (`balanced` or `quick`), the number of **Results**, **Only domains**, and the **Content** to return with each result (`text`, `excerpts`, `summary`). Other fields go in `msg.params`, for example `{"goal": "peer-reviewed sources", "published_after": "2026-01-01", "country": "PL"}`.
+- **Web: read pages (contents)**: `msg.payload` is a page URL or an array of URLs. `msg.payload` comes back as one entry per URL, in order: `{ url, status, title?, text?, excerpts?, summary? }`. With no **Content** ticked the node reads the `text`. Pages that could not be read keep their `status` (`not_found`, `timeout`, `blocked`, `unknown`...) and, for some `unknown` pages, a `reason`; they are not charged.
+- `msg.deapi.cost` is the amount charged in USD. See [deapi.ai/pricing](https://deapi.ai/pricing) and the [web search docs](https://docs.deapi.ai/api/v2/web/search.md).
+
 ### Overrides from the message
 
 | Property | Example |
@@ -96,6 +106,7 @@ Import from **Menu → Import → Examples → @deapi/node-red-deapi**:
 - **Transcribe a voice note**: `voice-note.webm` from disk → fast transcript in the debug sidebar
 - **Generate image, video and speech**: three prompts → `image.png`, `video.mp4`, `voice.mp3`
 - **Chat with an LLM**: a question → short answer from `seed-2.0-mini`, and a product review → JSON with sentiment and summary
+- **Search the web and read pages**: a query → top results with excerpts, and two URLs → page text and status
 
 Tip: run **upscale** before **remove background**. The upscaler returns an RGB image, so it would drop the transparency.
 

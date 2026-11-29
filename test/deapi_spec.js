@@ -4,7 +4,7 @@ const assert = require('assert');
 const helper = require('node-red-node-test-helper');
 const deapiNode = require('../nodes/deapi.js');
 const configNode = require('../nodes/deapi-config.js');
-const { DeapiClient, buildRequest, buildChatBody, runOperation } = require('../lib/client');
+const { DeapiClient, buildRequest, buildChatBody, buildWebBody, runOperation } = require('../lib/client');
 
 helper.init(require.resolve('node-red'));
 
@@ -660,6 +660,231 @@ describe('chat body builder', function () {
   it('is not built as an API v2 request', async function () {
     const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => assert.fail('no request expected') });
     await assert.rejects(buildRequest(client, 'chat', { payload: 'hi' }), /OpenAI-compatible API/);
+  });
+});
+
+describe('web search and contents (mocked API)', function () {
+  let realFetch;
+  let calls;
+
+  beforeEach(function (done) {
+    realFetch = globalThis.fetch;
+    calls = [];
+    helper.startServer(done);
+  });
+
+  afterEach(function (done) {
+    globalThis.fetch = realFetch;
+    helper.unload().then(() => helper.stopServer(done));
+  });
+
+  function mockFetch(responses) {
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), init });
+      const next = responses.shift();
+      if (!next) throw new Error('unexpected fetch ' + url);
+      return typeof next === 'function' ? next(url, init) : next;
+    };
+  }
+
+  function onOutput(done, check) {
+    helper.getNode('out').on('input', function (msg) {
+      try {
+        check(msg);
+        done();
+      } catch (err) {
+        done(err);
+      }
+    });
+  }
+
+  function expectError(n1, check, done) {
+    const statuses = [];
+    n1.on('call:status', (call) => statuses.push(call.args[0]));
+    n1.on('call:error', function (call) {
+      try {
+        check(String(call.args[0]), statuses[statuses.length - 1]);
+        done();
+      } catch (err) {
+        done(err);
+      }
+    });
+  }
+
+  it('searches with the editor settings and returns the results array', function (done) {
+    const results = [
+      { url: 'https://example.com/a', title: 'A', published_at: '2026-10-20T08:48:00+00:00', excerpts: ['first'] },
+      { url: 'https://example.com/b', title: 'B' },
+    ];
+    mockFetch([jsonResponse({ request_id: 'w1', cost: 0.0123, results })]);
+    const settings = { webMode: 'quick', webLimit: '5', webDomains: 'example.com, docs.example.com', webExcerpts: true };
+    helper.load([configNode, deapiNode], flow('web-search', settings), { c1: { apiKey: 'k' } }, function () {
+      const statuses = [];
+      helper.getNode('n1').on('call:status', (call) => statuses.push(call.args[0]));
+      onOutput(done, (msg) => {
+        assert.deepStrictEqual(msg.payload, results);
+        assert.strictEqual(msg.deapi.operation, 'web-search');
+        assert.strictEqual(msg.deapi.requestId, 'w1');
+        assert.strictEqual(msg.deapi.cost, 0.0123);
+        assert.strictEqual(msg.deapi.price, 0.0123);
+        assert.ok(!('model' in msg.deapi) && !('resultUrl' in msg.deapi));
+        assert.strictEqual(calls.length, 1, 'one request, no polling, no catalog');
+        const call = calls[0];
+        assert.strictEqual(call.url, 'https://api.deapi.ai/api/v2/web/search');
+        assert.strictEqual(call.init.method, 'POST');
+        assert.strictEqual(call.init.headers.Accept, 'application/json');
+        assert.strictEqual(call.init.headers['Content-Type'], 'application/json');
+        assert.strictEqual(call.init.headers.Authorization, 'Bearer k');
+        assert.deepStrictEqual(JSON.parse(call.init.body), {
+          query: 'open-source image models',
+          mode: 'quick',
+          limit: 5,
+          only_domains: ['example.com', 'docs.example.com'],
+          include: { excerpts: true },
+          goal: 'recent releases',
+        });
+        assert.deepStrictEqual(statuses[statuses.length - 1], { fill: 'green', shape: 'dot', text: 'web-search: 2 results' });
+      });
+      helper.getNode('n1').receive({ payload: 'open-source image models', params: { goal: 'recent releases' } });
+    });
+  });
+
+  it('sends only the query when nothing else is set; msg.params can replace include', function (done) {
+    mockFetch([jsonResponse({ request_id: 'w2', cost: 0.0101, results: [] }), jsonResponse({ request_id: 'w3', cost: 0.0102, results: [] })]);
+    helper.load([configNode, deapiNode], flow('web-search'), { c1: { apiKey: 'k' } }, function () {
+      const n1 = helper.getNode('n1');
+      let count = 0;
+      helper.getNode('out').on('input', function (msg) {
+        count += 1;
+        try {
+          if (count === 1) {
+            assert.deepStrictEqual(JSON.parse(calls[0].init.body), { query: 'hello' });
+            assert.deepStrictEqual(msg.payload, []);
+            n1.receive({ payload: 'second', params: { include: { text: { max_length: 500 } } } });
+          } else {
+            assert.deepStrictEqual(JSON.parse(calls[1].init.body), { query: 'second', include: { text: { max_length: 500 } } });
+            done();
+          }
+        } catch (err) {
+          done(err);
+        }
+      });
+      n1.receive({ payload: '  hello ' });
+    });
+  });
+
+  it('reads pages, keeps the status and reason of pages that were not read', function (done) {
+    const results = [
+      { url: 'https://example.com', status: 'ok', title: 'Example', text: 'Example Domain' },
+      { url: 'https://example.com/missing', status: 'not_found' },
+      { url: 'https://unreachable.example/page', status: 'unknown', reason: 'fetch_failed' },
+    ];
+    mockFetch([jsonResponse({ request_id: 'c1', cost: 0.0103, results })]);
+    helper.load([configNode, deapiNode], flow('web-contents', { webText: true, webSummary: true }), { c1: { apiKey: 'k' } }, function () {
+      const statuses = [];
+      helper.getNode('n1').on('call:status', (call) => statuses.push(call.args[0]));
+      onOutput(done, (msg) => {
+        assert.deepStrictEqual(msg.payload, results);
+        assert.strictEqual(msg.payload[2].reason, 'fetch_failed');
+        assert.strictEqual(msg.deapi.cost, 0.0103);
+        assert.strictEqual(calls[0].url, 'https://api.deapi.ai/api/v2/web/contents');
+        assert.deepStrictEqual(JSON.parse(calls[0].init.body), {
+          urls: results.map((r) => r.url),
+          text: { max_length: 500 },
+          summary: true,
+          freshness_hours: 24,
+        });
+        assert.deepStrictEqual(statuses[statuses.length - 1], { fill: 'green', shape: 'dot', text: 'web-contents: 1/3 pages read' });
+      });
+      helper.getNode('n1').receive({ payload: results.map((r) => r.url), params: { text: { max_length: 500 }, freshness_hours: 24 } });
+    });
+  });
+
+  it('reads the text of a single URL when no content is chosen', function (done) {
+    mockFetch([jsonResponse({ request_id: 'c2', cost: 0.0103, results: [{ url: 'https://example.com', status: 'ok', text: 'hi' }] })]);
+    helper.load([configNode, deapiNode], flow('web-contents'), { c1: { apiKey: 'k' } }, function () {
+      onOutput(done, () => {
+        assert.deepStrictEqual(JSON.parse(calls[0].init.body), { urls: ['https://example.com'], text: true });
+      });
+      helper.getNode('n1').receive({ payload: ' https://example.com ' });
+    });
+  });
+
+  for (const operation of ['web-search', 'web-contents']) {
+    it(`explains a 404 as limited availability (${operation})`, function (done) {
+      mockFetch([new Response('', { status: 404 })]);
+      helper.load([configNode, deapiNode], flow(operation), { c1: { apiKey: 'k' } }, function () {
+        const n1 = helper.getNode('n1');
+        expectError(n1, (message, status) => {
+          assert.match(message, /Web search is in limited availability; accounts without access get a 404\./);
+          assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'web search not available' });
+          assert.strictEqual(calls.length, 1);
+        }, done);
+        n1.receive({ payload: operation === 'web-search' ? 'q' : 'https://example.com' });
+      });
+    });
+  }
+
+  it('passes validation errors through', function (done) {
+    mockFetch([jsonResponse({ message: 'The include.summary field is prohibited in quick mode.', errors: { 'include.summary': ['The include.summary field is prohibited in quick mode.'] } }, 422)]);
+    helper.load([configNode, deapiNode], flow('web-search', { webMode: 'quick', webSummary: true }), { c1: { apiKey: 'k' } }, function () {
+      const n1 = helper.getNode('n1');
+      expectError(n1, (message) => {
+        assert.match(message, /\/web\/search failed with 422: The include\.summary field is prohibited in quick mode\./);
+      }, done);
+      n1.receive({ payload: 'q' });
+    });
+  });
+
+  it('rejects input the endpoints cannot take, before any request', function (done) {
+    helper.load([configNode, deapiNode], flow('web-contents'), { c1: { apiKey: 'k' } }, function () {
+      const n1 = helper.getNode('n1');
+      expectError(n1, (message) => {
+        assert.match(message, /page URL or an array of page URLs/);
+        assert.strictEqual(calls.length, 0);
+      }, done);
+      mockFetch([]);
+      n1.receive({ payload: ['https://example.com', 'not a url'] });
+    });
+  });
+
+  it('offers no model suggestions for web operations', function (done) {
+    mockFetch([]);
+    helper.load([configNode, deapiNode], flow('web-search'), { c1: { apiKey: 'k' } }, function () {
+      helper
+        .request()
+        .get('/deapi/models/c1?operation=web-search')
+        .expect(200)
+        .end(function (err, res) {
+          if (err) return done(err);
+          try {
+            assert.deepStrictEqual(res.body, []);
+            assert.strictEqual(calls.length, 0);
+            done();
+          } catch (e) {
+            done(e);
+          }
+        });
+    });
+  });
+});
+
+describe('web body builder', function () {
+  it('requires a query for search', function () {
+    assert.throws(() => buildWebBody('web-search', { payload: '  ' }), /search query/);
+    assert.throws(() => buildWebBody('web-search', { payload: ['a'] }), /search query/);
+  });
+
+  it('keeps a content type set to an object in params and does not add text', function () {
+    assert.deepStrictEqual(buildWebBody('web-contents', { payload: ['https://a.example'], params: { excerpts: { query: 'pricing' } } }), {
+      urls: ['https://a.example'],
+      excerpts: { query: 'pricing' },
+    });
+  });
+
+  it('is not built as a job request', async function () {
+    const client = new DeapiClient({ apiKey: 'k', fetchImpl: async () => assert.fail('no request expected') });
+    await assert.rejects(buildRequest(client, 'web-search', { payload: 'q' }), /no job/);
   });
 });
 
