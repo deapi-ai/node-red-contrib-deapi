@@ -7,9 +7,10 @@ module.exports = function (RED) {
     RED.nodes.createNode(this, config);
     this.name = config.name;
     this.baseUrl = config.baseUrl || undefined;
+    this.oaiBaseUrl = config.oaiBaseUrl || undefined;
     this.getClient = () => {
       if (!this.client) {
-        this.client = new DeapiClient({ apiKey: this.credentials && this.credentials.apiKey, baseUrl: this.baseUrl });
+        this.client = new DeapiClient({ apiKey: this.credentials && this.credentials.apiKey, baseUrl: this.baseUrl, oaiBaseUrl: this.oaiBaseUrl });
       }
       return this.client;
     };
@@ -28,10 +29,26 @@ module.exports = function (RED) {
       res.status(404).json({ error: 'Deploy the deAPI config node first to load the model list.' });
       return;
     }
+    const op = OPERATIONS[req.query.operation];
+    if (op && op.suggestions) {
+      res.json(op.suggestions.map((slug) => ({ slug, name: slug })));
+      return;
+    }
     try {
+      if (op && op.web) {
+        // Web operations take no model.
+        res.json([]);
+        return;
+      }
+      if (op && op.oai) {
+        const chatModels = await configNode.getClient().listChatModels();
+        res.json(chatModels.map((m) => ({ slug: m.id, name: m.id })));
+        return;
+      }
       const models = await configNode.getClient().listModels();
-      const op = OPERATIONS[req.query.operation];
-      const filtered = op ? models.filter((m) => (m.inference_types || []).some((t) => t === op.inference || (op.inference === 'audio_file2text' && /2text$/.test(t)))) : models;
+      // Async transcription accepts every *2text audio type except the synchronous one, which has its own operation.
+      const matches = (t) => t === op.inference || (op.inference === 'audio_file2text' && /2text$/.test(t) && t !== 'audio_sync2text');
+      const filtered = op ? models.filter((m) => (m.inference_types || []).some(matches)) : models;
       res.json(filtered.map((m) => ({ slug: m.slug, name: m.name || m.slug })));
     } catch (err) {
       res.status(err.statusCode || 500).json({ error: err.message });

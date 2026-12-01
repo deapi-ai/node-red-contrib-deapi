@@ -12,6 +12,24 @@ module.exports = function (RED) {
     node.prompt = config.prompt || '';
     node.output = config.output || 'auto';
     node.timeout = Number(config.timeout) > 0 ? Number(config.timeout) : 600;
+    // Chat (LLM) settings. Empty values are not sent, so the model's own defaults apply.
+    node.system = config.system || '';
+    const chatParams = {};
+    if (config.temperature !== undefined && String(config.temperature).trim() !== '' && Number.isFinite(Number(config.temperature))) {
+      chatParams.temperature = Number(config.temperature);
+    }
+    if (Number(config.maxTokens) > 0) chatParams.max_tokens = Math.floor(Number(config.maxTokens));
+    if (config.reasoningEffort) chatParams.reasoning_effort = config.reasoningEffort;
+    if (config.responseFormat === 'json') chatParams.response_format = { type: 'json_object' };
+    // Web search / page contents settings. Unset values are not sent, so the API defaults apply.
+    const webSettings = {
+      mode: config.webMode || undefined,
+      limit: Number(config.webLimit) > 0 ? Number(config.webLimit) : undefined,
+      onlyDomains: String(config.webDomains || '').split(/[\s,]+/).filter(Boolean),
+      text: Boolean(config.webText),
+      excerpts: Boolean(config.webExcerpts),
+      summary: Boolean(config.webSummary),
+    };
     let staticParams = {};
     if (config.params && config.params.trim()) {
       try {
@@ -36,9 +54,11 @@ module.exports = function (RED) {
       }
       const operation = msg.operation && OPERATIONS[msg.operation] ? msg.operation : node.operation;
       const msgParams = msg.params && typeof msg.params === 'object' ? msg.params : {};
+      const isChat = Boolean(OPERATIONS[operation] && OPERATIONS[operation].oai);
+      const isWeb = Boolean(OPERATIONS[operation] && OPERATIONS[operation].web);
 
       active += 1;
-      node.status({ fill: 'blue', shape: 'dot', text: `${operation}: submitting` });
+      node.status({ fill: 'blue', shape: 'dot', text: `${operation}: ${(OPERATIONS[operation] || {}).sync ? 'transcribing' : isWeb ? 'running' : 'submitting'}` });
       try {
         const result = await runOperation(
           node.configNode.getClient(),
@@ -47,8 +67,10 @@ module.exports = function (RED) {
             payload: msg.payload,
             model: msg.model || node.model || undefined,
             prompt: msg.prompt || node.prompt || undefined,
-            params: { ...staticParams, ...msgParams },
+            params: isChat ? { ...chatParams, ...staticParams, ...msgParams } : { ...staticParams, ...msgParams },
             filename: msg.filename,
+            system: msg.system !== undefined ? msg.system : node.system || undefined,
+            web: webSettings,
           },
           {
             output: msg.output || node.output,
@@ -69,13 +91,23 @@ module.exports = function (RED) {
           price: result.job.price || null,
         };
         if (result.details) msg.deapi.transcript = result.details;
+        if (result.chat) msg.deapi.chat = result.chat;
+        let doneText = `${operation}: done`;
+        if (isWeb) {
+          msg.deapi.cost = result.cost;
+          delete msg.deapi.resultUrl;
+          delete msg.deapi.model;
+          const pages = Array.isArray(result.payload) ? result.payload : [];
+          if (operation === 'web-contents') doneText = `${operation}: ${pages.filter((p) => p && p.status === 'ok').length}/${pages.length} pages read`;
+          else doneText = `${operation}: ${pages.length} results`;
+        }
         active -= 1;
-        node.status(active > 0 ? { fill: 'blue', shape: 'dot', text: `${active} running` } : { fill: 'green', shape: 'dot', text: `${operation}: done` });
+        node.status(active > 0 ? { fill: 'blue', shape: 'dot', text: `${active} running` } : { fill: 'green', shape: 'dot', text: doneText });
         send(msg);
         done();
       } catch (err) {
         active -= 1;
-        node.status({ fill: 'red', shape: 'ring', text: err.message.slice(0, 60) });
+        node.status({ fill: 'red', shape: 'ring', text: err.status || err.message.slice(0, 60) });
         msg.deapi = { operation, error: err.message, requestId: err.job ? err.job.request_id : undefined };
         done(err);
       }

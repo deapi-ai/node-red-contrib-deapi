@@ -1,7 +1,7 @@
 {
   "name": "@deapi/node-red-deapi",
-  "version": "0.1.1",
-  "description": "Node-RED nodes for deAPI: generate images, video, speech and music, remove backgrounds, upscale, OCR, transcribe audio/video and create embeddings with open-source AI models",
+  "version": "0.2.0",
+  "description": "Node-RED nodes for deAPI: generate images, video, speech and music, remove backgrounds, upscale, OCR, transcribe audio/video, create embeddings and chat with LLMs using open-source AI models",
   "main": "nodes/deapi.js",
   "files": [
     "nodes",
@@ -32,7 +32,9 @@
     "ocr",
     "embeddings",
     "tts",
-    "speech-to-text"
+    "speech-to-text",
+    "llm",
+    "chat"
   ],
   "node-red": {
     "version": ">=4.0.0",

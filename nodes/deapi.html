@@ -10,8 +10,12 @@
       { value: 'animate-image', label: 'Video: animate an image', model: 'Ltx2_5_22B_Dist_INT8', prompt: true },
       { value: 'text-to-speech', label: 'Audio: text to speech', model: 'Kokoro', prompt: false },
       { value: 'transcribe', label: 'Audio/Video: transcribe (file or URL)', model: 'WhisperLargeV3Ct2', prompt: false },
+      { value: 'transcribe-sync', label: 'Audio: fast transcription (short clips)', model: 'FluidSpeechPro', prompt: false, suggestions: ['FluidSpeechPro'] },
       { value: 'generate-music', label: 'Audio: generate music', model: 'AceStep_1_5_XL_Turbo_INT8', prompt: false },
       { value: 'embeddings', label: 'Text: create embeddings', model: 'Bge_M3_FP16', prompt: false },
+      { value: 'chat', label: 'Text: chat with an LLM', model: 'seed-2.0-mini', prompt: false, chat: true },
+      { value: 'web-search', label: 'Web: search', model: '', prompt: false, web: 'search' },
+      { value: 'web-contents', label: 'Web: read pages (contents)', model: '', prompt: false, web: 'contents' },
     ];
     function findOp(value) {
       return OPERATIONS.find(function (o) { return o.value === value; }) || OPERATIONS[0];
@@ -35,6 +39,17 @@
         },
         output: { value: 'auto' },
         timeout: { value: 600, validate: RED.validators.number(true) },
+        system: { value: '' },
+        temperature: { value: '', validate: RED.validators.number(true) },
+        maxTokens: { value: '', validate: RED.validators.number(true) },
+        reasoningEffort: { value: '' },
+        responseFormat: { value: 'text' },
+        webMode: { value: '' },
+        webLimit: { value: '', validate: RED.validators.number(true) },
+        webDomains: { value: '' },
+        webText: { value: false },
+        webExcerpts: { value: false },
+        webSummary: { value: false },
       },
       inputs: 1,
       outputs: 1,
@@ -60,7 +75,18 @@
           var op = findOp($op.val());
           $('#node-input-model').attr('placeholder', op.model + ' (default)');
           $('.deapi-prompt-row').toggle(op.prompt);
+          $('.deapi-chat-row').toggle(!!op.chat);
+          $('.deapi-model-row').toggle(!op.web);
+          $('.deapi-output-row').toggle(!op.chat && !op.web);
+          $('.deapi-web-row').toggle(!!op.web);
+          $('.deapi-web-search-row').toggle(op.web === 'search');
+          if (op.web) return;
           var list = $('#deapi-model-list').empty();
+          if (op.suggestions) {
+            // Not listed in the model catalog: fixed suggestions.
+            op.suggestions.forEach(function (slug) { list.append($('<option></option>').val(slug).text(slug)); });
+            return;
+          }
           var configId = $('#node-input-deapi').val();
           if (!configId || configId === '_ADD_') return;
           $.getJSON('deapi/models/' + encodeURIComponent(configId) + '?operation=' + encodeURIComponent(op.value))
@@ -90,7 +116,7 @@
     <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
     <select id="node-input-operation" style="width: 70%"></select>
   </div>
-  <div class="form-row">
+  <div class="form-row deapi-model-row">
     <label for="node-input-model"><i class="fa fa-cube"></i> Model</label>
     <input type="text" id="node-input-model" list="deapi-model-list" style="width: 70%" />
     <datalist id="deapi-model-list"></datalist>
@@ -99,11 +125,64 @@
     <label for="node-input-prompt"><i class="fa fa-pencil"></i> Prompt</label>
     <input type="text" id="node-input-prompt" placeholder="or set msg.prompt" style="width: 70%" />
   </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-system"><i class="fa fa-user-secret"></i> System</label>
+    <input type="text" id="node-input-system" placeholder="system prompt (optional), or set msg.system" style="width: 70%" />
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-temperature"><i class="fa fa-thermometer-half"></i> Temperature</label>
+    <input type="text" id="node-input-temperature" placeholder="model default" style="width: 120px" />
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-maxTokens"><i class="fa fa-text-width"></i> Max tokens</label>
+    <input type="text" id="node-input-maxTokens" placeholder="model default" style="width: 120px" />
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-reasoningEffort"><i class="fa fa-lightbulb-o"></i> Reasoning</label>
+    <select id="node-input-reasoningEffort" style="width: 70%">
+      <option value="">Model default</option>
+      <option value="none">none (off)</option>
+      <option value="minimal">minimal</option>
+      <option value="low">low</option>
+      <option value="medium">medium</option>
+      <option value="high">high</option>
+      <option value="xhigh">xhigh</option>
+      <option value="max">max</option>
+    </select>
+  </div>
+  <div class="form-row deapi-chat-row">
+    <label for="node-input-responseFormat"><i class="fa fa-code"></i> Response</label>
+    <select id="node-input-responseFormat" style="width: 70%">
+      <option value="text">Text</option>
+      <option value="json">JSON object (parsed into msg.payload)</option>
+    </select>
+  </div>
+  <div class="form-row deapi-web-row deapi-web-search-row">
+    <label for="node-input-webMode"><i class="fa fa-search"></i> Mode</label>
+    <select id="node-input-webMode" style="width: 70%">
+      <option value="">balanced (default)</option>
+      <option value="quick">quick (faster, cheaper, no summary)</option>
+    </select>
+  </div>
+  <div class="form-row deapi-web-row deapi-web-search-row">
+    <label for="node-input-webLimit"><i class="fa fa-list-ol"></i> Results</label>
+    <input type="text" id="node-input-webLimit" placeholder="API default" style="width: 120px" />
+  </div>
+  <div class="form-row deapi-web-row deapi-web-search-row">
+    <label for="node-input-webDomains"><i class="fa fa-globe"></i> Only domains</label>
+    <input type="text" id="node-input-webDomains" placeholder="example.com, docs.example.com (optional)" style="width: 70%" />
+  </div>
+  <div class="form-row deapi-web-row">
+    <label><i class="fa fa-file-text-o"></i> Content</label>
+    <label for="node-input-webText" style="width: auto; margin-right: 12px"><input type="checkbox" id="node-input-webText" style="width: auto; margin: 0 4px 0 0" />text</label>
+    <label for="node-input-webExcerpts" style="width: auto; margin-right: 12px"><input type="checkbox" id="node-input-webExcerpts" style="width: auto; margin: 0 4px 0 0" />excerpts</label>
+    <label for="node-input-webSummary" style="width: auto"><input type="checkbox" id="node-input-webSummary" style="width: auto; margin: 0 4px 0 0" />summary</label>
+  </div>
   <div class="form-row">
     <label for="node-input-params"><i class="fa fa-sliders"></i> Extra params</label>
     <input type="text" id="node-input-params" placeholder='{"width": 1024, "height": 768}' style="width: 70%" />
   </div>
-  <div class="form-row">
+  <div class="form-row deapi-output-row">
     <label for="node-input-output"><i class="fa fa-sign-out"></i> Output</label>
     <select id="node-input-output" style="width: 70%">
       <option value="auto">File as Buffer / text / JSON</option>
@@ -117,24 +196,25 @@
 </script>
 
 <script type="text/markdown" data-help-name="deapi">
-Runs AI models on [deAPI](https://deapi.ai): images, video, speech, transcription, music and embeddings.
-The node submits a job, waits for it to finish and returns the result.
+Runs AI models on [deAPI](https://deapi.ai): images, video, speech, transcription, music, embeddings and chat (LLM), and searches the web.
+The node submits a job, waits for it to finish and returns the result. **Chat** and the **web** operations return their result from a single request.
 
 ### Inputs
 
-: payload (string | Buffer) : The prompt or text for text operations. An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**.
+: payload (string | Buffer | array) : The prompt or text for text operations. For **chat** the user message, or an array of chat messages (`[{"role": "user", "content": "..."}]`). An image `Buffer` or image URL for image operations. An audio/video `Buffer` or a media URL (YouTube, X, Twitch, Kick or a direct link) for **transcribe**. A short audio clip as a `Buffer` or a direct link to an audio file for **fast transcription**. The search query for **web search**. A page URL or an array of page URLs for **web: read pages**.
 : prompt (string) : Optional. Prompt for **edit image** and **animate image**. Overrides the node property.
 : model (string) : Optional. A deAPI model slug. Overrides the node property.
 : params (object) : Optional. Extra API fields, for example `{"width": 1024, "height": 768, "steps": 4}` or `{"voice": "bm_george", "lang": "en-gb"}`. Merged over the node's extra params.
 : filename (string) : Optional. File name for uploaded Buffers, for example `speech.wav`.
+: system (string) : Optional. System prompt for **chat**. Overrides the node property. Not added when the messages already have a system message.
 : operation (string) : Optional. Overrides the operation, for example `remove-background`.
 : output (string) : Optional. Overrides the **Output** property: `"url"` returns only the result URL (no download), `"auto"` returns the file, text or JSON.
 
 ### Outputs
 
-: payload (Buffer | string | array) : The generated file as a `Buffer` (image, video, audio), the text (OCR, transcription) or the embedding vectors. With **Output: Result URL only** it is the result URL.
+: payload (Buffer | string | array | object) : The generated file as a `Buffer` (image, video, audio), the text (OCR, transcription, chat reply), the embedding vectors, the parsed object for chat with **Response: JSON object**, or the results array of a web operation. With **Output: Result URL only** it is the result URL.
 : contentType (string) : MIME type of the downloaded file, for example `image/png` or `video/mp4`.
-: deapi (object) : `requestId`, `model`, `resultUrl` (valid for a few hours) and `price`. For transcription also `transcript`: the full result with `language` and, with `{"include_ts": true}` in params, `segments` with timestamps.
+: deapi (object) : `requestId`, `model`, `resultUrl` (valid for a few hours) and `price`. For transcription also `transcript`: the full result with `language` and, with `{"include_ts": true}` in params, `segments` with timestamps. Fast transcription also adds `duration` (seconds of audio) to `transcript`. For chat also `chat`: the full chat completion, with `usage` (tokens and `cost` in USD) and the reasoning text in `choices[0].message.reasoning_content`. For web operations `requestId` and `cost` (USD charged, also in `price`).
 
 ### Operations
 
@@ -149,10 +229,51 @@ The node submits a job, waits for it to finish and returns the result.
 | Video: animate an image | image + prompt | Ltx2_5_22B_Dist_INT8 |
 | Audio: text to speech | text | Kokoro |
 | Audio/Video: transcribe | file or URL | WhisperLargeV3Ct2 |
+| Audio: fast transcription (short clips) | short audio clip | FluidSpeechPro |
 | Audio: generate music | description | AceStep_1_5_XL_Turbo_INT8 |
 | Text: create embeddings | text | Bge_M3_FP16 |
+| Text: chat with an LLM | message or messages | seed-2.0-mini |
+| Web: search | query | none |
+| Web: read pages (contents) | URL or URLs | none |
 
 After you deploy the config node, the **Model** field suggests every model available for the selected operation.
+
+### Fast transcription (short clips)
+
+Fast transcription for short clips such as voice notes or spoken commands: the transcript comes back in the same HTTP response (about 1.5 s for 10 s of audio), with no job and no polling. Longer audio needs the regular **transcribe** operation.
+
+- Short clips only: currently up to 60 s, see the [deAPI docs](https://docs.deapi.ai) for the current limits. MP3, WAV, OGG, FLAC, AAC, M4A, WebM or MP4. Browser voice notes (WebM/MP4) work.
+- The language is detected and returned in `msg.deapi.transcript.language`.
+- Timestamps: `{"include_ts": true}` in params gives segments, `{"include_ts": true, "ts_level": "word"}` also gives words.
+- Audio that is too long fails with the API's message and the status **audio too long: use transcribe**.
+- A 404 or a 422 on `model` means fast transcription is not available for that request. The node then shows **fast transcription not available**: use **transcribe** instead.
+- **Output: Result URL only** does not apply, the node always returns the text.
+
+### Chat (LLM)
+
+Runs chat models (DeepSeek, GLM, Qwen, Kimi, Seed and others) through deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`), with the same API key. After you deploy the config node, the **Model** field suggests the available chat models.
+
+- **System**, **Temperature** (0 to 2), **Max tokens** and **Reasoning** are sent only when set. Max tokens includes reasoning tokens: a small value with reasoning on can leave the reply empty. **Reasoning: none** turns reasoning off; some models accept only some levels (see the [deAPI docs](https://docs.deapi.ai)).
+- **Response: JSON object** asks for JSON (`response_format: {"type": "json_object"}`) and parses it into `msg.payload`.
+- Anything else from the OpenAI Chat Completions API goes in **Extra params** or `msg.params`, for example `{"top_p": 0.9}`, `tools`, or a `json_schema` response format. Tool calls are in `msg.deapi.chat.choices[0].message.tool_calls`.
+- For a conversation, pass the whole history as an array in `msg.payload`.
+- `msg.deapi.price` is the exact charge (`usage.cost`). Each message is one billed request; the node does not retry it.
+
+### Web search and page contents
+
+Both are synchronous: the results come back in the response, with no job and no polling. Web search is in limited availability; accounts without access get a 404, and the node then shows **web search not available**.
+
+**Web: search** takes the query in `msg.payload` and returns the ranked results in `msg.payload`: an array of `{ url, title, published_at?, author?, image? }`. Fields a page does not provide are left out.
+
+- **Mode**: `balanced` (default) or `quick` (faster and cheaper, no summary).
+- **Results**: the number of results (API default when empty).
+- **Only domains**: hostnames to search in, separated by commas.
+- **Content**: also return each result's `text`, the `excerpts` most relevant to the query, or an AI-written `summary` (balanced mode only).
+- Other fields go in **Extra params** or `msg.params`: `goal`, `skip_domains`, `published_after`, `published_before`, `country`, or a full `include` object such as `{"include": {"text": {"max_length": 5000}}}`.
+
+**Web: read pages (contents)** takes a page URL or an array of URLs in `msg.payload` and returns one entry per URL, in the same order: `{ url, status, title?, text?, excerpts?, summary? }`. Pick the **Content** to read; with none ticked the node asks for the `text`. Pages that could not be read keep their `status` (`not_found`, `target_error`, `timeout`, `blocked`, `unsupported_url`, `unknown`) and, for some `unknown` pages, a `reason`. Only pages that were read are charged. `freshness_hours` and options such as `{"text": {"max_length": 5000}}` or `{"summary": {"query": "..."}}` go in `msg.params`.
+
+`msg.deapi.cost` is what the call was charged, in USD. Prices: [deapi.ai/pricing](https://deapi.ai/pricing) and the [web search docs](https://docs.deapi.ai/api/v2/web/search.md).
 
 ### Details
 

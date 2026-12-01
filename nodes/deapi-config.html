@@ -4,6 +4,7 @@
     defaults: {
       name: { value: '' },
       baseUrl: { value: '' },
+      oaiBaseUrl: { value: '' },
     },
     credentials: {
       apiKey: { type: 'password', required: true },
@@ -30,6 +31,10 @@
     <label for="node-config-input-baseUrl"><i class="fa fa-globe"></i> Base URL</label>
     <input type="text" id="node-config-input-baseUrl" placeholder="https://api.deapi.ai/api/v2" />
   </div>
+  <div class="form-row">
+    <label for="node-config-input-oaiBaseUrl"><i class="fa fa-comments"></i> Chat URL</label>
+    <input type="text" id="node-config-input-oaiBaseUrl" placeholder="https://oai.deapi.ai/v1" />
+  </div>
 </script>
 
 <script type="text/markdown" data-help-name="deapi-config">
@@ -39,4 +44,5 @@ Stores your deAPI API key.
 
 : API key (string) : Your deAPI key. Create one at [app.deapi.ai/settings/api-keys](https://app.deapi.ai/settings/api-keys).
 : Base URL (string) : Optional. Leave empty to use `https://api.deapi.ai/api/v2`.
+: Chat URL (string) : Optional. Base URL of the OpenAI-compatible API used by the **chat** operation. Leave empty to use `https://oai.deapi.ai/v1`.
 </script>
