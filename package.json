@@ -1,6 +1,6 @@
 {
   "name": "@deapi/node-red-deapi",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Node-RED nodes for deAPI: generate images, video, speech and music, remove backgrounds, upscale, OCR, transcribe audio/video, create embeddings and chat with LLMs using open-source AI models",
   "main": "nodes/deapi.js",
   "files": [

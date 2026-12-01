@@ -59,7 +59,7 @@ Set **Output** to **Result URL only** (or `msg.output = "url"`) to skip the down
 - Input: a short audio `Buffer` (or a direct link to an audio file), currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai) for the current limits. MP3, WAV, OGG, FLAC, AAC, M4A, WebM and MP4 work, including browser voice notes.
 - Output: the text in `msg.payload`. `msg.deapi.transcript` has the detected `language` and the `duration` in seconds. Pass `{"include_ts": true}` in `msg.params` for timestamped `segments`, or `{"include_ts": true, "ts_level": "word"}` for word timestamps too.
 - Audio that is too long fails with the API's message and the status **audio too long: use transcribe**: use **Audio/Video: transcribe** for it.
-- Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`. The node then shows **fast transcription not available**: use **Audio/Video: transcribe** instead.
+- A 404 or a 422 on `model` means fast transcription is not available for that request. The node then shows **fast transcription not available**: use **Audio/Video: transcribe** instead.
 
 ### Chat (LLM)
 

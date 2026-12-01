@@ -306,7 +306,7 @@ describe('sync transcription (mocked API)', function () {
       helper.load([configNode, deapiNode], flow('transcribe-sync'), { c1: { apiKey: 'k' } }, function () {
         const n1 = helper.getNode('n1');
         expectError(n1, (message, status) => {
-          assert.match(message, /not available for this account/);
+          assert.match(message, /^Error: Fast transcription is not available for this request \(HTTP 404 \/ 422 on model\)\. Use the "transcribe" operation/);
           assert.deepStrictEqual(status, { fill: 'red', shape: 'ring', text: 'fast transcription not available' });
         }, done);
         n1.receive({ payload: Buffer.from('fake-audio') });
