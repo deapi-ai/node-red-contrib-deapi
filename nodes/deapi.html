@@ -83,7 +83,7 @@
           if (op.web) return;
           var list = $('#deapi-model-list').empty();
           if (op.suggestions) {
-            // Not listed in the model catalog: fixed suggestions.
+            // Fixed suggestions for this operation (no catalogue lookup).
             op.suggestions.forEach(function (slug) { list.append($('<option></option>').val(slug).text(slug)); });
             return;
           }
